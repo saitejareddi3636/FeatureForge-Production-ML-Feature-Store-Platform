@@ -14,3 +14,8 @@ class PredictionResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+    model_loaded: bool
+
+
+class ErrorResponse(BaseModel):
+    detail: str
