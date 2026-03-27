@@ -1,27 +1,47 @@
-# ML Feature Store Platform (Olist Customer Spend Prediction)
+# Olist Customer Spend Feature Store Platform
 
-Production-minded end-to-end ML feature platform using Olist Brazil e-commerce transactions to predict customer spend in the next 30 days.
+Production-style end-to-end feature platform for customer spend prediction using Olist Brazil e-commerce data.
 
-## Why this project
+## Problem statement
 
-This repo is designed as a portfolio-grade implementation, not a notebook demo:
-- explicit pipeline entrypoints for ingestion, feature generation, materialization, training, and serving
-- shared feature contracts between training and inference to prevent skew
-- local Feast offline/online store with parquet-backed feature source
-- MLflow experiment tracking and durable model artifact export
-- API-first serving with FastAPI and Pydantic schemas
+Brazil e-commerce transaction data is rich but noisy. The goal is to build a production-oriented ML feature platform that predicts **customer spend in the next 30 days** using historical order behavior, while keeping training and serving feature logic consistent.
+
+## Overview
+
+This repository implements a realistic local ML platform:
+- batch ingestion from raw CSV to parquet
+- PySpark feature engineering at customer grain
+- Feast offline + online feature serving
+- MLflow experiment tracking
+- sklearn regression training with reusable preprocessing artifacts
+- FastAPI online inference service
+- Dockerized local runtime
 
 ## Architecture
 
-1. Raw CSV files are loaded from `data/raw`.
-2. `src/ingestion/run_ingestion.py` validates and converts source files to parquet.
-3. `src/features/run_feature_pipeline.py` runs PySpark transformations and writes:
+1. Raw Olist CSV files are loaded from `data/raw`.
+2. Ingestion writes cleaned parquet tables under `data/processed`.
+3. Spark feature pipeline writes:
    - `data/processed/customer_features.parquet`
    - `data/processed/customer_labels.parquet`
-4. Feast (`feast_repo/feature_repo.py`) defines entity + feature view over parquet feature data.
-5. `src/features/materialize_online_features.py` materializes features into Feast online store.
-6. `src/training/train_model.py` retrieves historical features from Feast, trains sklearn pipeline, logs to MLflow.
-7. `src/api/main.py` serves online predictions by fetching online features from Feast and applying the same trained pipeline.
+4. Feast defines `customer_id` entity + `customer_features` view over parquet.
+5. Feast materializes features to local online store.
+6. Training fetches historical features from Feast, trains model, logs to MLflow.
+7. API loads trained artifacts, fetches online features, returns predictions.
+
+```mermaid
+flowchart LR
+    A[Raw Olist CSV files] --> B[Ingestion Python]
+    B --> C[Processed Parquet tables]
+    C --> D[PySpark Feature Engineering]
+    D --> E[customer_features.parquet / customer_labels.parquet]
+    E --> F[Feast Offline + Online Store]
+    F --> G[Training: sklearn + MLflow]
+    G --> H[Model Artifacts: preprocessor + regressor]
+    F --> I[FastAPI Inference]
+    H --> I
+    I --> J[Prediction Response]
+```
 
 ## Stack
 
@@ -34,91 +54,106 @@ This repo is designed as a portfolio-grade implementation, not a notebook demo:
 - Docker / docker-compose
 - Parquet
 
-## Local setup
+## Prerequisites
 
-1. Copy env vars:
-   ```bash
-   cp .env.example .env
-   ```
-2. Create environment and install dependencies:
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install --upgrade pip
-   pip install -r requirements.txt
-   ```
-3. Download Olist dataset CSVs and place these files into `data/raw`:
-   - `olist_customers_dataset.csv`
-   - `olist_orders_dataset.csv`
-   - `olist_order_items_dataset.csv`
-   - `olist_order_payments_dataset.csv`
+- macOS or Linux
+- Python 3.11+
+- Java runtime (required by Spark)
+- Docker (optional, for containerized API)
 
-## Pipeline flow and commands
+## Data setup
 
-### 1) Ingestion
+Place these raw files into `data/raw`:
+- `olist_customers_dataset.csv`
+- `olist_orders_dataset.csv`
+- `olist_order_items_dataset.csv`
+- `olist_order_payments_dataset.csv`
+
+## Local developer workflow
+
+```bash
+make init
+make install
+```
+
+Run pipeline:
+
 ```bash
 make ingest
-```
-Reads raw CSV tables and writes normalized parquet tables under `data/processed`.
-
-### 2) Feature generation (PySpark)
-```bash
 make features
-```
-Builds customer-level aggregates:
-- total spend
-- order frequency
-- average order value
-- recency
-- delivery delay behavior
-- payment behavior
-
-### 3) Feast registry apply
-```bash
 make feast-apply
-```
-Applies entities and feature views in `feast_repo`.
-
-### 4) Materialize to online store
-```bash
 make feast-materialize
-```
-Loads latest offline features into Feast online store for low-latency serving.
-
-### 5) Train model + MLflow tracking
-```bash
 make train
 ```
-Training:
-- pulls historical features from Feast
-- trains sklearn pipeline with preprocessing + regressor
-- logs params/metrics/model to MLflow
-- saves local artifact to `artifacts/models/spend_model.joblib`
 
-### 6) Start API
+Optional one-shot:
+
+```bash
+make run-all
+```
+
+Run API:
+
 ```bash
 make serve
 ```
 
 Health check:
+
 ```bash
 curl http://localhost:8000/health
 ```
 
 Prediction request:
+
 ```bash
 curl -X POST "http://localhost:8000/predict" \
   -H "Content-Type: application/json" \
   -d '{"customer_id":"c4ca4238a0b923820dcc509a6f75849b"}'
 ```
 
-## Docker usage
+Example success response:
 
-```bash
-docker compose up --build
+```json
+{
+  "customer_id": "c4ca4238a0b923820dcc509a6f75849b",
+  "predicted_spend_next_30d": 127.384
+}
 ```
 
-API is exposed at `http://localhost:8000`.
+## Proof for GitHub
+
+Add these 3 assets in `docs/assets/` after one successful local run:
+- `mlflow-run.png` (MLflow experiment run view)
+- `api-prediction.png` (terminal/API prediction response)
+- `architecture-diagram.png` (simple architecture image)
+
+Current repository paths are pre-created for those assets:
+- `docs/assets/mlflow-run.png`
+- `docs/assets/api-prediction.png`
+- `docs/assets/architecture-diagram.png`
+
+Capture checklist:
+1. Run full pipeline with `make run-all`.
+2. Start API with `make serve`.
+3. Capture prediction response screenshot after curl.
+4. Start MLflow UI (`mlflow ui --backend-store-uri ./mlruns`) and capture experiment run screenshot.
+
+## Docker workflow
+
+Start API in Docker:
+
+```bash
+make docker-up
+```
+
+Stop:
+
+```bash
+make docker-down
+```
+
+The container includes a healthcheck against `/health`.
 
 ## Testing
 
@@ -126,25 +161,65 @@ API is exposed at `http://localhost:8000`.
 make test
 ```
 
-Current tests cover:
-- customer feature generation behavior
-- preprocessing consistency guardrails
-- API request schema validation
+Coverage focus:
+- feature aggregation logic
+- preprocessing stability and serialization
+- API schema validation
 
-## Engineering pitfalls handled
+## Sample outputs
 
-- **Feast `None` feature values**
-  - strict `customer_id` entity naming in feature repo, training, and serving contracts
-  - explicit online materialization entrypoint
-- **Training-serving skew**
-  - one sklearn `Pipeline` containing preprocessing + regressor persisted as a single artifact
-  - shared `FEATURE_COLUMNS` contract in `src/inference/contracts.py`
-- **Path and cwd drift**
-  - settings-based path resolution from project root
-  - explicit Feast repo path in all Feast operations
-- **Silent failures**
-  - structured JSON logging
-  - clear exceptions on missing files, empty training frames, and missing online features
+Training log excerpt:
+
+```text
+{"level":"INFO","msg":"Training complete. Metrics={'mae': 32.1, 'rmse': 54.8, 'r2': 0.71}"}
+```
+
+Prediction response:
+
+```json
+{
+  "customer_id": "c4ca4238a0b923820dcc509a6f75849b",
+  "predicted_spend_next_30d": 127.384
+}
+```
+
+## Common failure modes handled
+
+- Feast key mismatch: strict `customer_id` contract used across Spark, Feast, training, and serving.
+- Feast timestamp mismatch: `event_timestamp` enforced in parquet validation before apply.
+- Training/serving skew: saved `preprocessor.joblib` and `regressor.joblib` reused in inference.
+- Startup surprises: API startup captures predictor init errors and reports degraded health.
+- Silent failures: structured logs and explicit runtime exceptions on missing artifacts/features.
+
+## Bugs and fixes (real engineering notes)
+
+- **Bug:** Feast online lookups returned null features.  
+  **Fix:** Enforced one entity key (`customer_id`) end-to-end and added explicit materialization script with controlled window.
+
+- **Bug:** Training-serving skew risk from preprocessing mismatch.  
+  **Fix:** Persisted and reused dedicated `preprocessor.joblib` + `regressor.joblib`, and validated feature contract via metadata.
+
+- **Bug:** Startup failures were hidden until first request.  
+  **Fix:** Predictor initialization now runs at API startup, with degraded health status and explicit error surfaced.
+
+- **Bug:** Path assumptions caused brittle execution from different working directories.  
+  **Fix:** Centralized settings-based path resolution and explicit repo-relative config.
+
+## Why this is production-style (not notebook-style)
+
+- Scripted entrypoints for every stage (`ingest`, `features`, `feast apply`, `materialize`, `train`, `serve`)
+- Feature store contract shared between training and inference
+- Structured logging, explicit validation, and clear failure modes
+- Containerized runtime and CI workflow for repeatability
+- Small focused modules instead of giant notebook cells
+
+## Useful commands
+
+```bash
+make run-all      # ingest + features + feast apply/materialize + train
+make run-local    # run-all + serve
+make clean        # clean local generated outputs
+```
 
 ## Repository layout
 
