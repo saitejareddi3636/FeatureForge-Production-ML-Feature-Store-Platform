@@ -1,0 +1,22 @@
+project_name: ml-feature-store-platform
+seed: 42
+
+paths:
+  raw_data_dir: data/raw
+  processed_data_dir: data/processed
+  model_dir: artifacts/models
+  logs_dir: logs
+
+data:
+  customers_csv: olist_customers_dataset.csv
+  orders_csv: olist_orders_dataset.csv
+  order_items_csv: olist_order_items_dataset.csv
+  order_payments_csv: olist_order_payments_dataset.csv
+
+feature_pipeline:
+  point_in_time_reference: "2018-09-01T00:00:00"
+  target_horizon_days: 30
+
+training:
+  test_size: 0.2
+  random_state: 42
