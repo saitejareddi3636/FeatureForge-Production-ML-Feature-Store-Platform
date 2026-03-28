@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from uuid import uuid4
+from contextlib import asynccontextmanager
 from typing import Protocol
 
 from fastapi import FastAPI, HTTPException, Request
@@ -23,12 +24,10 @@ class PredictorLike(Protocol):
 
 
 def create_app(boot_predictor: bool = True, predictor_instance: PredictorLike | None = None) -> FastAPI:
-    app = FastAPI(title="Feature Store Spend Predictor", version="0.1.0")
-    app.state.predictor = predictor_instance
-    app.state.predictor_error = None
-
-    @app.on_event("startup")
-    def startup_event() -> None:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.predictor = predictor_instance
+        app.state.predictor_error = None
         if app.state.predictor is None and boot_predictor:
             try:
                 app.state.predictor = SpendPredictor(settings=settings)
@@ -36,6 +35,11 @@ def create_app(boot_predictor: bool = True, predictor_instance: PredictorLike | 
             except Exception as exc:
                 app.state.predictor_error = str(exc)
                 LOGGER.exception("Predictor failed during startup: %s", exc)
+        yield
+
+    app = FastAPI(title="Feature Store Spend Predictor", version="0.1.0", lifespan=lifespan)
+    app.state.predictor = predictor_instance
+    app.state.predictor_error = None
 
     @app.middleware("http")
     async def request_logging(request: Request, call_next):

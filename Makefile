@@ -1,35 +1,40 @@
 SHELL := /bin/bash
+PYTHON ?= python3
+VENV_BIN := .venv/bin
+VENV_PYTHON := $(VENV_BIN)/python
+VENV_UVICORN := $(VENV_BIN)/uvicorn
 
 .PHONY: install init test ingest features feast-apply feast-materialize train serve run-local run-all docker-up docker-down clean
 
 install:
-	python -m venv .venv
-	. .venv/bin/activate && pip install --upgrade pip && pip install -r requirements.txt
+	$(PYTHON) -m venv .venv
+	$(VENV_PYTHON) -m pip install --upgrade pip
+	$(VENV_PYTHON) -m pip install -r requirements.txt
 
 init:
 	cp -n .env.example .env || true
 	mkdir -p data/raw data/processed logs mlruns artifacts/models feast_repo/data
 
 test:
-	pytest -q
+	$(VENV_PYTHON) -m pytest -q
 
 ingest:
-	python -m src.ingestion.run_ingestion
+	$(VENV_PYTHON) -m src.ingestion.run_ingestion
 
 features:
-	python -m src.features.run_feature_pipeline
+	$(VENV_PYTHON) -m src.features.run_feature_pipeline
 
 feast-apply:
-	python -m src.features.apply_feast_repo
+	$(VENV_PYTHON) -m src.features.apply_feast_repo
 
 feast-materialize:
-	python -m src.features.materialize_online_features
+	$(VENV_PYTHON) -m src.features.materialize_online_features
 
 train:
-	python -m src.training.train_model
+	$(VENV_PYTHON) -m src.training.train_model
 
 serve:
-	uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+	$(VENV_UVICORN) src.api.main:app --host 0.0.0.0 --port 8000
 
 run-local: ingest features feast-apply feast-materialize train serve
 
